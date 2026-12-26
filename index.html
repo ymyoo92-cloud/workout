@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>오늘 운동</title>
+<style>
+:root{--bg:#eaf6fb;--card:#fff;--ink:#0b2a3c;--sub:#557484;--line:#d3e6ee;--pool:#0077c8;--run:#ff5a36;--push:#7a3df0;--hang:#008f6b;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#07202e;--card:#0e2f41;--ink:#eef9ff;--sub:#9bbdcd;--line:#1e465c;--pool:#3bb2ff;--run:#ff7a5c;--push:#aa84ff;--hang:#2fd3a4;color-scheme:dark}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font-family:-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;padding:calc(16px + env(safe-area-inset-top)) 14px calc(32px + env(safe-area-inset-bottom));max-width:480px;margin:auto}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;touch-action:manipulation}
+h1{font-size:30px;font-weight:900;letter-spacing:-1px}
+h2{font-size:17px;margin-bottom:10px}
+.lanes{height:8px;margin:10px 0 16px;border-radius:4px;background:linear-gradient(90deg,var(--pool) 25%,var(--run) 25% 50%,var(--push) 50% 75%,var(--hang) 75%)}
+.nav{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.nav button{width:48px;height:48px;border-radius:14px;background:var(--card);font-size:22px}
+.nav button:disabled{opacity:.3}
+#date{background:var(--card);border:0;border-radius:14px;height:48px;padding:0 14px;font-weight:700}
+section{background:var(--card);border-radius:20px;padding:16px;margin-bottom:12px}
+.row{display:flex;align-items:center;gap:8px;min-height:64px;border-bottom:1px solid var(--line);padding:8px 0}
+.row:last-child{border:0}
+.row b{flex:1;font-size:17px}
+.check{width:120px;height:48px;border-radius:24px;border:2px solid var(--c);font-weight:800;color:var(--c)}
+.check[aria-pressed=true]{background:var(--c);color:var(--card)}
+.step{width:46px;height:48px;border-radius:14px;background:var(--bg);font-size:24px;color:var(--c);font-weight:700}
+.row input{width:76px;height:48px;border:2px solid var(--line);border-radius:14px;background:transparent;text-align:center;font-size:20px;font-weight:800}
+.total{float:right;color:var(--c);font-weight:900}
+.chart{display:flex;align-items:flex-end;gap:2px;height:130px;border-bottom:2px solid var(--line)}
+.chart button{flex:1;height:100%;display:flex;align-items:flex-end}
+.chart i{display:block;width:100%;background:var(--c);border-radius:3px 3px 0 0}
+.chart button.on{background:var(--line)}
+.axis{display:flex;justify-content:space-between;font-size:12px;color:var(--sub);margin-top:4px}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;text-align:center;font-size:12px}
+.cal button{aspect-ratio:1;border-radius:50%;background:var(--bg)}
+.cal button.done{background:var(--c);color:var(--card);font-weight:800}
+.cal button.on{outline:3px solid var(--ink)}
+.cal button:disabled{opacity:.35}
+.note{font-size:13px;color:var(--sub);text-align:center;margin:8px 0}
+.tools{display:flex;gap:8px}
+.tools button,.tools label{flex:1;padding:13px;background:var(--card);border-radius:14px;text-align:center;font-size:14px;cursor:pointer}
+</style>
+</head>
+<body>
+<h1>오늘 운동</h1>
+<div class="lanes"></div>
+<div class="nav">
+  <button id="prev" aria-label="이전 날">‹</button>
+  <input type="date" id="date" aria-label="날짜 선택">
+  <button id="next" aria-label="다음 날">›</button>
+</div>
+<section id="inputs"></section>
+<p class="note" id="msg" role="status">입력하면 바로 저장됩니다.</p>
+<div class="nav">
+  <button id="pm" aria-label="이전 달">‹</button>
+  <h2 id="month" style="margin:0"></h2>
+  <button id="nm" aria-label="다음 달">›</button>
+</div>
+<div id="stats"></div>
+<div class="tools">
+  <button id="export">기록 백업하기</button>
+  <label>백업 불러오기<input type="file" id="import" accept=".json" hidden></label>
+</div>
+<script>
+const KEY='workout-v1', $=id=>document.getElementById(id);
+const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const parse=s=>new Date(s+'T00:00:00');
+let data={}, canSave=true, today=ymd(new Date()), sel=today;
+try{const s=localStorage.getItem(KEY); if(s) data=JSON.parse(s)||{};}
+catch(e){canSave=false; $('msg').textContent='저장된 기록을 읽을 수 없어 저장을 멈췄습니다. 다른 브라우저로 열어 주세요.';}
+
+const items=[
+ {k:'swim',n:'🏊 수영',c:'var(--pool)'},
+ {k:'run',n:'🏃 달리기 (km)',c:'var(--run)',step:.5,max:200},
+ {k:'push',n:'💪 푸시업 (개)',c:'var(--push)',step:5,max:5000},
+ {k:'hang',n:'🧗 매달리기',c:'var(--hang)'}];
+
+function save(){
+  if(!canSave) return;
+  try{localStorage.setItem(KEY,JSON.stringify(data)); $('msg').textContent='저장했습니다.';}
+  catch(e){$('msg').textContent='저장하지 못했습니다. 사생활 보호 모드인지 확인해 주세요.';}
+}
+function set(k,v){
+  const r=data[sel]||{};
+  if(v) r[k]=v; else delete r[k];
+  if(Object.keys(r).length) data[sel]=r; else delete data[sel];
+  save(); stats();
+}
+function clean(it,v){
+  v=Math.min(it.max,Math.max(0,Number(v)||0));
+  return it.k==='push'?Math.round(v):Math.round(v*100)/100;
+}
+function inputs(){
+  const r=data[sel]||{};
+  $('date').value=sel; $('date').max=today; $('next').disabled=sel>=today;
+  $('inputs').innerHTML='<h2>'+(sel===today?'오늘 기록':parse(sel).getMonth()+1+'월 '+parse(sel).getDate()+'일 기록')+'</h2>'+items.map(it=>
+    '<div class="row" style="--c:'+it.c+'"><b>'+it.n+'</b>'+(it.step
+    ?'<button class="step" data-k="'+it.k+'" data-d="-1" aria-label="줄이기">−</button><input id="in-'+it.k+'" data-k="'+it.k+'" type="number" min="0" step="any" inputmode="decimal" placeholder="0" value="'+(Number(r[it.k])||'')+'" aria-label="'+it.n+'"><button class="step" data-k="'+it.k+'" data-d="1" aria-label="늘리기">+</button>'
+    :'<button class="check" data-k="'+it.k+'" aria-pressed="'+!!r[it.k]+'">'+(r[it.k]?'✓ 완료':'체크하기')+'</button>')+'</div>').join('');
+}
+function stats(){
+  const d=parse(sel), y=d.getFullYear(), m=d.getMonth(), days=new Date(y,m+1,0).getDate(), first=new Date(y,m,1).getDay();
+  const keys=Array.from({length:days},(_,i)=>ymd(new Date(y,m,i+1)));
+  $('month').textContent=y+'년 '+(m+1)+'월';
+  $('nm').disabled=sel.slice(0,7)>=today.slice(0,7);
+  $('stats').innerHTML=items.map(it=>{
+    const vals=keys.map(k=>Number((data[k]||{})[it.k])||0);
+    const count=vals.filter(v=>v>0).length;
+    let total, body;
+    const attr=(k,i)=>' data-day="'+k+'"'+(k>today?' disabled':'')+' aria-label="'+(i+1)+'일 '+(it.step?vals[i]:vals[i]?'완료':'기록 없음')+'"';
+    if(it.step){
+      const max=Math.max(...vals,1), sum=Math.round(vals.reduce((a,b)=>a+b,0)*100)/100;
+      total=sum+(it.k==='run'?'km':'개');
+      body='<p class="axis"><span>가장 많은 날 '+Math.max(...vals)+'</span><span>'+count+'일 운동</span></p><div class="chart">'+keys.map((k,i)=>'<button class="'+(k===sel?'on':'')+'"'+attr(k,i)+'><i style="height:'+(vals[i]/max*100)+'%"></i></button>').join('')+'</div><div class="axis"><span>1일</span><span>'+Math.ceil(days/2)+'일</span><span>'+days+'일</span></div>';
+    }else{
+      total=count+'일';
+      body='<div class="cal">'+['일','월','화','수','목','금','토'].map(w=>'<span>'+w+'</span>').join('')+'<span></span>'.repeat(first)+keys.map((k,i)=>'<button class="'+(vals[i]?'done ':'')+(k===sel?'on':'')+'"'+attr(k,i)+'>'+(i+1)+'</button>').join('')+'</div>';
+    }
+    return '<section style="--c:'+it.c+'"><h2>'+it.n+'<span class="total">'+total+'</span></h2>'+body+'</section>';
+  }).join('');
+}
+function go(s){ if(!s) return; sel=s>today?today:s; inputs(); stats(); }
+const shift=n=>{const d=parse(sel); d.setDate(d.getDate()+n); go(ymd(d));};
+const month=n=>{const d=parse(sel); go(ymd(new Date(d.getFullYear(),d.getMonth()+n,1)));};
+$('prev').onclick=()=>shift(-1); $('next').onclick=()=>shift(1);
+$('pm').onclick=()=>month(-1); $('nm').onclick=()=>month(1);
+$('date').onchange=e=>go(e.target.value);
+$('inputs').onclick=e=>{
+  const b=e.target.closest('button[data-k]'); if(!b) return;
+  const it=items.find(i=>i.k===b.dataset.k);
+  if(it.step){
+    const el=$('in-'+it.k), v=clean(it,Number(el.value)+it.step*b.dataset.d);
+    el.value=v||''; set(it.k,v);
+  }else{ set(it.k,(data[sel]||{})[it.k]?0:1); inputs(); }
+};
+$('inputs').oninput=e=>{
+  const it=items.find(i=>i.k===e.target.dataset.k);
+  if(it) set(it.k,clean(it,e.target.value));
+};
+$('stats').onclick=e=>{const b=e.target.closest('[data-day]'); if(b) go(b.dataset.day);};
+$('export').onclick=()=>{
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
+  a.download='운동기록-'+today+'.json'; a.click();
+};
+$('import').onchange=async e=>{
+  try{
+    const o=JSON.parse(await e.target.files[0].text());
+    if(!o||Array.isArray(o)||!Object.keys(o).every(k=>/^\d{4}-\d\d-\d\d$/.test(k)&&o[k])) throw 0;
+    Object.assign(data,o); save(); go(sel);
+    $('msg').textContent='백업을 불러왔습니다.';
+  }catch(x){$('msg').textContent='이 앱에서 만든 백업 파일을 선택해 주세요.';}
+  e.target.value='';
+};
+// 날짜가 바뀐 뒤 다시 열면 오늘로 갱신
+document.addEventListener('visibilitychange',()=>{
+  const now=ymd(new Date());
+  if(!document.hidden&&now!==today){const was=sel===today; today=now; go(was?now:sel);}
+});
+go(today);
+</script>
+</body>
+</html>
